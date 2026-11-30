@@ -69,6 +69,17 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
 .vg.out{border-style:dashed;opacity:.5}
 .vg.minha{background:#47470C;border-color:#2E2E07;color:#FBF7EF}
 .vg.sel{outline:3px solid var(--tomate)}
+.vg-area{position:relative;z-index:2}
+.vg-balao{position:absolute;z-index:20;scroll-margin:12px 0 96px;width:232px;max-width:100%;background:var(--card);color:var(--ink);border:2px solid var(--verde);border-radius:14px;padding:10px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.vg-balao[hidden]{display:none}
+.vg-balao.rodape{position:fixed;left:50%!important;top:auto!important;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(320px,calc(100% - 24px))}
+.vg-balao .topo-b{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.vg-balao .fecha{border:0;background:none;color:var(--ink-2);font-size:18px;min-width:32px;min-height:32px;padding:0}
+.vg-balao .grade{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.vg-balao .grade button{min-height:40px;margin:0}
+.vg-balao select{width:100%;margin-top:4px}
+.vg-balao p{margin:8px 0 0;font-size:12px;color:var(--ink-2)}
+#mapaed .vg.movendo{background:var(--laranja);color:#fff;text-shadow:none;cursor:move;z-index:4;touch-action:none}
 .vg-tapa{position:absolute;transform:translate(-50%,-50%);background:#fff;pointer-events:none}
 .vg.t3o:after{content:'3m';position:absolute;top:-7px;right:-7px;background:#F06521;color:#fff;font-size:8px;font-weight:800;border-radius:6px;padding:1px 3px;line-height:1.2}
 .vg.so2x{opacity:.35;filter:grayscale(.6)}
@@ -1302,6 +1313,7 @@ TELAS['org-mapas']=async()=>{
   if(!m)return `<h1>Mapas</h1><div class="vazio">${berg(80)}<p class="sub">Crie um mapa: suba a planta exportada do Canva ou desenhe direto no app com as medidas do local.</p></div>`+novoMapa;
   const {data:v}=await sb.from('mapa_vagas').select('*').eq('mapa_id',m.id).order('numero');S.vagasEd=v||[];
   if(S.mapaEdit){
+    await carregaEdicaoEditor(m);
     return `<div class="topo"><h1>Editando mapa</h1></div>${seletor}
     <div class="painel" style="margin-top:10px;background:var(--laranja-soft);border-color:var(--laranja)"><b>Modo edição</b><p style="margin:4px 0 0;font-size:14px">As mudanças salvam na hora. Toque em "Salvar mapa" quando terminar pra travar de novo.</p></div>
     <div class="painel"><label for="mp-renome" style="margin-top:0">Nome do mapa</label><div class="row"><input id="mp-renome" value="${esc(m.nome)}" style="flex:3"><button class="mini pri" id="mp-renomear" style="min-height:44px">Salvar nome</button></div></div>
@@ -1313,7 +1325,7 @@ TELAS['org-mapas']=async()=>{
     ${(m.areas||[]).map((a,k)=>`<div class="kv" style="align-items:center"><span><b style="color:var(--ink)">${esc(a.nome)}</b> · ${esc(segNome(a.segmento))}</span><button class="mini" data-arearm="${k}" style="color:var(--tomate)">Remover</button></div>`).join('')||'<p class="sub" style="margin:0 0 6px;font-size:13px">Nenhuma área ainda.</p>'}
     <div class="g2" style="margin-top:6px"><div><label for="ar-seg">Segmento</label><select id="ar-seg">${S.segs.map(x=>`<option value="${x.slug}" ${x.slug==='tatuagem'?'selected':''}>${esc(x.nome)}</option>`).join('')}</select></div><div><label for="ar-nome">Nome da área</label><input id="ar-nome" value="Flash Tattoo"></div></div>
     <button class="btn sec" id="ar-armar" style="margin-top:10px">${S.armadoArea?'Toque na planta onde fica a área…':'Posicionar área na planta'}</button></div>
-    <div class="mapawrap" id="mapaed" style="${S.armado?'cursor:crosshair;outline:3px dashed var(--laranja)':''}"></div>
+    <div class="vg-area"><div class="mapawrap" id="mapaed" style="${S.armado?'cursor:crosshair;outline:3px dashed var(--laranja)':''}"></div><div class="vg-balao" id="vg-balao" hidden></div></div>
     <div class="painel" id="vg-acoes" style="margin-top:10px"></div>
     ${m.imagem_url?`<button class="btn pri" id="mp-detectar">Ler a planta automaticamente</button><p class="sub" style="margin:6px 0 4px;font-size:12px;text-align:center">${S.vagasEd.length?'Procura a área Flash Tattoo e mantém as vagas que já existem.':'Cria as vagas dos quadrados laranjas e encontra a área Flash Tattoo.'}</p>${S.vagasEd.length?'<button class="mini" id="mp-refazer" style="display:block;margin:0 auto 12px;border:0;background:none;color:var(--ink-2);text-decoration:underline">Apagar vagas e ler tudo de novo</button>':''}`:''}
     <button class="btn sec" id="mp-planta" style="margin-bottom:8px">📐 ${m.planta?'Editar planta no app':'Desenhar planta no app (com medidas)'}</button>
@@ -1367,13 +1379,115 @@ function painelVagaOrg(){const el=$('#org-vaga');if(!el)return;const v=S.vagasEd
   <label for="ov-marca" style="margin-top:0">${atual?'Ou trocar por outra marca':'Colocar aqui'}</label><select id="ov-marca"><option value="">Escolha a marca…</option>${lista.filter(x=>x.id!==atual?.id).sort((a,b)=>a.nome.localeCompare(b.nome,'pt')).map(x=>`<option value="${x.id}">${esc(x.nome)}${x.vaga?' (hoje na vaga '+nVaga(x.vaga)+')':' (sem vaga)'}</option>`).join('')}</select>
   <button class="btn pri" id="ov-salvar" style="margin-top:10px">${atual?'Trocar':'Colocar nessa vaga'}</button>
   <p class="sub" style="margin:8px 0 0;font-size:12px">Se a marca escolhida já estiver em outra vaga, as duas trocam de lugar. Só aparecem marcas confirmadas.</p>${atual?'':`<button class="btn sec" id="ov-ocultar" style="margin-top:14px">Ocultar essa vaga nessa edição</button>`}</div>`}
+async function carregaEdicaoEditor(m){
+  const {data:eds}=await sb.from('edicoes').select('id,titulo,data,data_fim').eq('mapa_id',m.id).order('data',{ascending:false});S.mapaEds=eds||[];
+  if(S.mapaEds.length&&!S.mapaEds.some(e=>e.id===S.mapaEdSel))S.mapaEdSel=S.mapaEds[0].id;
+  S.mapaOcup=new Map();S.mapaBloq=new Set();S.insEdMapa=[];
+  if(!S.mapaEds.length)return;
+  const [oc,bq,ins]=await Promise.all([sb.from('vagas_ocupadas').select('vaga_id,marca_nome,tamanho').eq('edicao_id',S.mapaEdSel),
+    sb.from('edicao_vagas_bloqueadas').select('vaga_id').eq('edicao_id',S.mapaEdSel),
+    sb.from('inscricoes').select('id,vaga_id,tamanho,divide_com,marcas(nome,segmento)').eq('edicao_id',S.mapaEdSel).eq('status','confirmada')]);
+  S.mapaOcup=new Map((oc.data||[]).map(x=>[x.vaga_id,x]));S.mapaBloq=new Set((bq.data||[]).map(x=>x.vaga_id));
+  S.insEdMapa=(ins.data||[]).map(i=>({id:i.id,vaga:i.vaga_id,tam:i.tamanho,dv:i.divide_com,nome:i.marcas?.nome||'Marca',seg:i.marcas?.segmento}));
+}
 function desenhaEditor(){
   if($('#mapaview')){desenhaVisualizacao();return}
   const w=$('#mapaed');if(!w)return;const m=S.mapas.find(x=>x.id===S.mapaSel);
-  w.innerHTML=(m.imagem_url?`<img src="${esc(m.imagem_url)}" alt="Planta">`:'<div style="height:360px"></div>')+(m.areas||[]).map(a=>areaTag(a)).join('')+S.vagasEd.map(v=>`<button class="vg ${v.id===S.vagaSel?'sel':''}" style="left:${v.x}%;top:${v.y}%;width:${v.largura}%;height:${v.altura}%" data-vsel="${v.id}" aria-label="Vaga ${v.numero}">${v.numero}</button>`).join('');
-  const v=S.vagasEd.find(x=>x.id===S.vagaSel);const a=$('#vg-acoes');
-  a.innerHTML=v?`<b>Vaga ${v.numero}</b><div class="row" style="margin-top:8px"><button class="mini" data-vnum="${v.id}">Mudar número</button><button class="mini" data-vdel="${v.id}" style="color:var(--tomate)">Apagar</button></div><div class="row" style="margin-top:6px"><button class="mini" data-vesc="${v.id}" data-f="0.85">Desenho menor</button><button class="mini" data-vesc="${v.id}" data-f="1.15">Desenho maior</button></div>`:`<span class="sub">${S.vagasEd.length} vagas · toque numa vaga pra editar</span>`;
+  w.innerHTML=(m.imagem_url?`<img src="${esc(m.imagem_url)}" alt="Planta">`:'<div style="height:360px"></div>')+(m.areas||[]).map(a=>areaTag(a)).join('')+S.vagasEd.map(v=>{const o=S.mapaOcup?.get(v.id),off=S.mapaBloq?.has(v.id);return `<button class="vg ${o?'minha':''} ${off?'off':''} ${v.id===S.vagaSel?'sel':''} ${v.id===S.movendo?'movendo':''}" style="left:${v.x}%;top:${v.y}%;width:${v.largura}%;height:${v.altura}%" data-vsel="${v.id}" aria-label="Vaga ${v.numero}${o?', '+esc(o.marca_nome||''):''}${off?', bloqueada':''}">${v.numero}${o?`<span class="vnm">${esc(o.marca_nome||'')}</span>`:''}</button>`}).join('');
+  $('#vg-acoes').innerHTML=`<span class="sub">${S.vagasEd.length} vagas · toque numa vaga pra editar</span>`;
+  const img=w.querySelector('img');if(img&&!img.complete)img.addEventListener('load',posicionaBalao,{once:true});
+  desenhaBalao();
 }
+function desenhaBalao(){
+  const el=$('#vg-balao');if(!el)return;const v=S.vagasEd.find(x=>x.id===S.vagaSel);
+  if(!v||S.armado||S.armadoArea){el.hidden=true;el.innerHTML='';return}
+  const topo=t=>`<div class="topo-b"><b class="secao">${t}</b><button class="fecha" data-bfecha aria-label="Fechar">✕</button></div>`;
+  el.classList.toggle('rodape',S.movendo===v.id);
+  if(S.movendo===v.id){el.innerHTML=topo(`Movendo a vaga ${v.numero}`)+`<p style="margin:0 0 8px">Arraste a vaga ou toque no lugar novo.</p><div class="grade" style="grid-template-columns:1fr"><button class="mini pri" data-bpronto>Pronto</button></div>`}
+  else{
+    const lista=(S.insEdMapa||[]).filter(x=>!x.dv&&!(S.mapas.find(q=>q.id===S.mapaSel)?.areas||[]).some(a=>a.segmento===x.seg));
+    const atual=lista.find(x=>x.vaga===v.id),off=S.mapaBloq?.has(v.id),ed=S.mapaEds?.find(e=>e.id===S.mapaEdSel);
+    const marcas=lista.filter(x=>x.id!==atual?.id).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
+    el.innerHTML=topo(`Vaga ${v.numero}`)+`<div class="grade">
+      <button class="mini" data-vnum="${v.id}">Número</button><button class="mini" data-bmover>Mover</button>
+      <button class="mini" data-bgirar>Girar</button><button class="mini" data-bduplicar>Duplicar</button>
+      <button class="mini" data-vesc="${v.id}" data-f="0.85">Menor</button><button class="mini" data-vesc="${v.id}" data-f="1.15">Maior</button>
+      ${ed?`<button class="mini" data-bbloq>${off?'Desbloquear':'Bloquear'}</button>`:''}<button class="mini" data-vdel="${v.id}" style="color:var(--tomate)${ed?'':';grid-column:1/-1'}">Excluir</button></div>
+    ${!ed?'<p>Pra bloquear ou colocar expositor, escolha esse mapa numa edição.</p>':off?`<p>Bloqueada em ${esc(ed.titulo)}.</p>`:`<p>${atual?`<b>${esc(atual.nome)}</b> está aqui`:'Vaga livre'} · ${esc(ed.titulo)}</p>
+      <select data-bmarca aria-label="${atual?'Trocar expositor':'Colocar expositor'}"><option value="">${atual?'Trocar expositor…':'Colocar expositor…'}</option>${marcas.map(x=>`<option value="${x.id}">${esc(x.nome)}${x.vaga?' (já tem vaga)':''}</option>`).join('')}</select>
+      ${atual?'<div class="grade" style="grid-template-columns:1fr;margin-top:6px"><button class="mini" data-btirar style="color:var(--tomate)">Tirar expositor</button></div>':''}`}`;
+  }
+  el.hidden=false;posicionaBalao();
+  if(S.movendo!==v.id)el.scrollIntoView({block:'nearest'});
+}
+/* balão encostado na vaga: embaixo dela, ou em cima se não couber na tela do mapa; nunca passa das laterais */
+function posicionaBalao(){
+  const el=$('#vg-balao'),w=$('#mapaed');if(!el||el.hidden||!w)return;const v=S.vagasEd.find(x=>x.id===S.vagaSel);if(!v)return;
+  const W=w.clientWidth,H=w.clientHeight,cx=v.x/100*W,cy=v.y/100*H,meia=v.altura/100*H/2,bw=el.offsetWidth,bh=el.offsetHeight;
+  el.style.left=Math.max(0,Math.min(W-bw,cx-bw/2))+'px';
+  el.style.top=((cy+meia+8+bh<=H||cy-meia-8-bh<0)?cy+meia+8:cy-meia-8-bh)+'px';
+}
+window.addEventListener('resize',posicionaBalao);
+const redesenhaEditor=async()=>{await renderMantendo()};
+async function salvaPosicao(v,x,y){
+  x=+Math.min(100,Math.max(0,x)).toFixed(2);y=+Math.min(100,Math.max(0,y)).toFixed(2);
+  const r=await sb.from('mapa_vagas').update({x,y}).eq('id',v.id);if(r.error)toast(erroMsg(r.error));else{v.x=x;v.y=y}
+  desenhaEditor();
+}
+/* mover: arrastar a vaga com o dedo */
+document.addEventListener('pointerdown',ev=>{
+  const el=ev.target.closest('#mapaed .vg.movendo');if(!el)return;const v=S.vagasEd.find(x=>x.id===S.movendo);if(!v)return;
+  ev.preventDefault();const w=$('#mapaed'),r=w.getBoundingClientRect(),x0=ev.clientX,y0=ev.clientY;let x=v.x,y=v.y,andou=false;
+  const move=e=>{if(!andou&&Math.hypot(e.clientX-x0,e.clientY-y0)<4)return;andou=true;x=Math.min(100,Math.max(0,v.x+(e.clientX-x0)/r.width*100));y=Math.min(100,Math.max(0,v.y+(e.clientY-y0)/r.height*100));el.style.left=x+'%';el.style.top=y+'%';$('#vg-balao').hidden=true};
+  const fim=e=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',fim);document.removeEventListener('pointercancel',fim);
+    if(!andou)return;S.arrastouVaga=true;setTimeout(()=>{S.arrastouVaga=false},80);if(e.type==='pointercancel')desenhaEditor();else salvaPosicao(v,x,y)};
+  document.addEventListener('pointermove',move);document.addEventListener('pointerup',fim);document.addEventListener('pointercancel',fim);
+});
+/* mover: ou tocar no lugar novo */
+document.addEventListener('click',ev=>{
+  const w=ev.target.closest('#mapaed');if(!w||!S.movendo)return;ev.preventDefault();ev.stopPropagation();
+  if(S.arrastouVaga||ev.target.closest('.vg.movendo'))return;const v=S.vagasEd.find(x=>x.id===S.movendo);if(!v)return;
+  const r=w.getBoundingClientRect();salvaPosicao(v,(ev.clientX-r.left)/r.width*100,(ev.clientY-r.top)/r.height*100);
+},true);
+/* botões do balão */
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest('#vg-balao button');if(!b)return;const v=S.vagasEd.find(x=>x.id===S.vagaSel);if(!v)return;const d=b.dataset;
+  try{
+  if('bfecha' in d){S.vagaSel=null;S.movendo=null;desenhaEditor();return}
+  if('bmover' in d){S.movendo=v.id;desenhaEditor();return}
+  if('bpronto' in d){S.movendo=null;desenhaEditor();return}
+  if('bgirar' in d){const w=$('#mapaed'),W=w.clientWidth,H=w.clientHeight;if(!W||!H)return;
+    const largura=+(v.altura*H/W).toFixed(2),altura=+(v.largura*W/H).toFixed(2);b.disabled=true;
+    const r=await sb.from('mapa_vagas').update({largura,altura}).eq('id',v.id);b.disabled=false;if(r.error){toast(erroMsg(r.error));return}v.largura=largura;v.altura=altura;desenhaEditor();return}
+  if('bduplicar' in d){b.disabled=true;const numero=S.vagasEd.reduce((t,x)=>Math.max(t,x.numero),0)+1;
+    let x=v.x+v.largura+0.5,y=v.y;if(x+v.largura/2>100){x=v.x-v.largura-0.5}
+    const nova={mapa_id:S.mapaSel,numero,x:+x.toFixed(2),y,largura:v.largura,altura:v.altura,tamanho:v.tamanho,so_2m:!!v.so_2m,externa:!!v.externa};
+    const r=await sb.from('mapa_vagas').insert(nova).select().single();b.disabled=false;if(r.error){toast(erroMsg(r.error));return}
+    S.vagasEd.push(r.data);S.vagaSel=r.data.id;desenhaEditor();toast(`Vaga ${numero} criada`);return}
+  if('bbloq' in d){const ed=S.mapaEdSel,off=S.mapaBloq.has(v.id);
+    if(!off&&S.mapaOcup.has(v.id)){toast('Essa vaga tem marca. Tire o expositor antes de bloquear.');return}
+    b.disabled=true;const r=off?await sb.from('edicao_vagas_bloqueadas').delete().eq('edicao_id',ed).eq('vaga_id',v.id):await sb.from('edicao_vagas_bloqueadas').insert({edicao_id:ed,vaga_id:v.id});
+    b.disabled=false;if(r.error){toast(erroMsg(r.error));return}toast(off?'Vaga desbloqueada':'Vaga bloqueada nessa edição');await redesenhaEditor();return}
+  if('btirar' in d){const atual=(S.insEdMapa||[]).find(x=>x.vaga===v.id&&!x.dv);if(!atual||!confirm(`Tirar ${atual.nome} da vaga? A vaga fica vazia.`))return;
+    b.disabled=true;const r=await sb.from('inscricoes').update({vaga_id:null}).eq('id',atual.id);b.disabled=false;if(r.error){toast(erroMsg(r.error));return}toast('Vaga liberada');await redesenhaEditor();return}
+  }catch(e){b.disabled=false;toast(erroMsg(e))}
+});
+/* colocar ou trocar expositor; quem já tinha vaga troca de lugar com quem estava aqui */
+document.addEventListener('change',async ev=>{
+  const sel=ev.target.closest('[data-bmarca]');if(!sel||!sel.value)return;const v=S.vagasEd.find(x=>x.id===S.vagaSel);if(!v)return;
+  const L=S.insEdMapa||[],alvo=L.find(x=>x.id===sel.value),atual=L.find(x=>x.vaga===v.id&&!x.dv);if(!alvo)return;
+  const volta=()=>{sel.value=''};
+  if(v.tamanho&&/^[23]m$/.test(alvo.tam||'')&&v.tamanho!==alvo.tam&&!confirm(`${alvo.nome} é de ${alvo.tam.replace('m',' m')} e essa vaga é de ${v.tamanho.replace('m',' m')}. Colocar mesmo assim?`))return volta();
+  if(alvo.tam==='3m'&&v.so_2m&&!confirm(`${alvo.nome} é de 3 m e essa vaga é só pra 2 m. Colocar mesmo assim?`))return volta();
+  const up=(id,vg)=>sb.from('inscricoes').update({vaga_id:vg}).eq('id',id);
+  try{sel.disabled=true;const velha=alvo.vaga;let r;
+    if(atual){r=await up(atual.id,null);if(r.error)throw r.error}
+    r=await up(alvo.id,v.id);if(r.error)throw r.error;
+    if(atual&&velha){r=await up(atual.id,velha);if(r.error)throw r.error}
+    toast('Mapa atualizado');
+  }catch(e){toast(erroMsg(e))}
+  await redesenhaEditor();
+});
 AFTER['org-mapas']=desenhaEditor;
 function dicaVenc(){const dt=$('#e-data')?.value,dc=$('#e-venc-dica'),vi=$('#e-venc');if(!dc||!vi)return;const sg=sugereVenc(dt);
   if(!vi.value&&sg){vi.value=sg;vi.dataset.auto='1';vi.dispatchEvent(new Event('input'))}
@@ -2023,7 +2137,7 @@ document.addEventListener('click',async ev=>{
     toast(dec==='confirmada'?'Presença confirmada':dec==='reserva'?'Guardado na sua reserva':'Marcado como não dessa vez');await contaComprovantes();render();return}
   if(b.id==='encerrar'){if(!confirm('Encerrar a seleção? As inscrições fecham e quem não foi confirmado recebe a mensagem de vagas preenchidas.'))return;const r=await sb.rpc('encerrar_selecao',{p_edicao:S.orgEdicao});if(r.error){toast(erroMsg(r.error));return}S.edicoes=null;toast('Seleção encerrada');render();return}
   if(b.id==='mp-novo'){const nome=$('#mp-nome').value.trim();if(!nome){toast('Dê um nome pro mapa');return}const r=await sb.from('mapas').insert({nome}).select().single();if(r.error){toast(erroMsg(r.error));return}S.mapaSel=r.data.id;S.mapaEdit=true;render();toast('Mapa criado. Agora suba a imagem da planta.');return}
-  if(d.vsel){ev.stopPropagation();S.vagaSel=S.vagaSel===d.vsel?null:d.vsel;desenhaEditor();return}
+  if(d.vsel){ev.stopPropagation();S.movendo=null;S.vagaSel=S.vagaSel===d.vsel?null:d.vsel;desenhaEditor();return}
   if(d.vtam){const v=S.vagasEd.find(x=>x.id===d.vtam);const t=v.tamanho==='2m'?'3m':'2m';const r=await sb.from('mapa_vagas').update({tamanho:t}).eq('id',v.id);if(r.error){toast(erroMsg(r.error));return}v.tamanho=t;desenhaEditor();return}
   if(d.dtam){S.dtam=d.dtam;document.querySelectorAll('[data-dtam]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.dtam===d.dtam));return}
   if(d.vesc){const v=S.vagasEd.find(x=>x.id===d.vesc);const f=+d.f;const w=+Math.min(40,Math.max(2,v.largura*f)).toFixed(2),h=+Math.min(40,Math.max(2,v.altura*f)).toFixed(2);
@@ -2045,11 +2159,11 @@ document.addEventListener('click',async ev=>{
   if(b.id==='pl-salvar'){await plSalvar(b);return}
   if(b.id==='pl-undo'){const h=S.plHist||[];if(!h.length)return;S.pl=JSON.parse(h.pop());S.plSel=null;await renderMantendo();return}
   if(b.id==='pl-limpar'){if(!S.pl.itens.length)return;if(!confirm('Limpar tudo? Tira todas as vagas, áreas, pilares e tomadas (o que estiver fixo fica). Dá pra desfazer com "Voltar".'))return;plSnap();S.pl.itens=S.pl.itens.filter(i=>i.fixo);S.plSel=null;plDesenha();return}
-  if(b.id==='mp-editar'){S.mapaEdit=true;S.armado=false;S.vagaSel=null;render();return}
+  if(b.id==='mp-editar'){S.movendo=null;S.mapaEdit=true;S.armado=false;S.vagaSel=null;render();return}
   if(b.id==='mp-renomear'){const nome=$('#mp-renome').value.trim();if(!nome){toast('Dê um nome pro mapa');return}
     const r=await sb.from('mapas').update({nome}).eq('id',S.mapaSel);if(r.error){toast(erroMsg(r.error));return}
     const m=S.mapas.find(x=>x.id===S.mapaSel);if(m)m.nome=nome;const op=document.querySelector(`#mp-sel option[value="${S.mapaSel}"]`);if(op)op.textContent=nome;toast('Nome atualizado');return}
-  if(b.id==='mp-salvar'){S.mapaEdit=false;S.armado=false;S.armadoArea=null;S.vagaSel=null;toast('Mapa salvo');render();return}
+  if(b.id==='mp-salvar'){S.movendo=null;S.mapaEdit=false;S.armado=false;S.armadoArea=null;S.vagaSel=null;toast('Mapa salvo');render();return}
   if(b.id==='mp-armar'){S.armado=!S.armado;const y=window.scrollY;await render();window.scrollTo(0,y);if(S.armado)toast('Agora toque na planta onde fica a nova vaga');return}
   if(b.hasAttribute('data-verescolhidas')){S.verEscolhidas=!S.verEscolhidas;const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(d.prevok){const sel=document.querySelector(`[data-previnc="${d.prevok}"]`);if(!sel?.value){toast('Escolha a marca primeiro');return}
@@ -2095,7 +2209,7 @@ document.addEventListener('click',async ev=>{
     if(!confirm(`Excluir o mapa "${m.nome}" e todas as vagas dele? Isso não pode ser desfeito.`))return;
     const r=await sb.from('mapas').delete().eq('id',m.id);if(r.error){toast(/foreign key|violates/i.test(r.error.message)?'Alguém já escolheu vaga nesse mapa, então ele não pode ser excluído.':erroMsg(r.error));return}
     S.mapaSel=null;S.vagaSel=null;toast('Mapa excluído');render();return}
-  if(d.vdel){const r=await sb.from('mapa_vagas').delete().eq('id',d.vdel);if(r.error){toast(erroMsg(r.error));return}S.vagasEd=S.vagasEd.filter(x=>x.id!==d.vdel);S.vagaSel=null;desenhaEditor();return}
+  if(d.vdel){const vx=S.vagasEd.find(x=>x.id===d.vdel);if(S.mapaOcup?.has(d.vdel)){toast('Essa vaga tem marca. Tire o expositor antes de excluir.');return}if(!confirm(`Excluir a vaga ${vx?.numero??''}? Ela sai de todas as edições desse mapa.`))return;const r=await sb.from('mapa_vagas').delete().eq('id',d.vdel);if(r.error){toast(/foreign key|violates/i.test(r.error.message)?'Essa vaga já foi usada por um expositor e não pode ser excluída.':erroMsg(r.error));return}S.vagasEd=S.vagasEd.filter(x=>x.id!==d.vdel);S.vagaSel=null;desenhaEditor();return}
   if(b.id==='baixar'){const linhas=[['Nome','CPF','Marca','Vaga','Placa'],...S.listaLinhas];const csv=linhas.map(l=>l.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(';')).join('\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='lista-montagem.csv';a.click();return}
   if(b.id==='apagar-sens'){if(!confirm('Apagar CPFs e placas desta edição? Faça isso só depois que a feira acontecer. Quem pediu pra manter os dados pra próxima edição não é afetado.'))return;const r=await sb.rpc('limpar_dados_sensiveis',{p_edicao:S.orgEdicao});if(r.error){toast(erroMsg(r.error));return}toast('CPFs e placas apagados');render();return}
@@ -2105,6 +2219,7 @@ document.addEventListener('click',async ev=>{
 /* clique na planta (criar vaga) */
 document.addEventListener('click',async ev=>{
   const w=ev.target.closest('#mapaed');if(!w||ev.target.closest('.vg'))return;
+  if(S.mapaEdit&&!S.armado&&!S.armadoArea&&S.vagaSel){S.vagaSel=null;desenhaEditor();return}
   if(!S.mapaEdit||(!S.armado&&!S.armadoArea))return;
   const r=w.getBoundingClientRect();const x=+((ev.clientX-r.left)/r.width*100).toFixed(2),y=+((ev.clientY-r.top)/r.height*100).toFixed(2);
   if(S.armadoArea){const m=S.mapas.find(q=>q.id===S.mapaSel);const areas=[...(m.areas||[]).filter(a=>a.segmento!==S.armadoArea.segmento),{...S.armadoArea,x,y}];S.armadoArea=null;
@@ -2213,7 +2328,7 @@ document.addEventListener('change',async ev=>{const t=ev.target;
     (P.itens||[]).forEach(x=>{if(x.w>+P.W)x.w=+P.W;if(x.h>+P.H)x.h=+P.H;if(x.x+x.w>+P.W)x.x=Math.max(0,Math.round((+P.W-x.w)*100)/100);if(x.y+x.h>+P.H)x.y=Math.max(0,Math.round((+P.H-x.h)*100)/100)});
     if(i&&(t.id==='pl-iw'||t.id==='pl-ih')){const ix=$('#pl-ix'),iy=$('#pl-iy');if(ix)ix.value=Math.round(i.x*100)/100;if(iy)iy.value=Math.round(i.y*100)/100}
     if(t.id==='pl-corr')t.value=P.corr;plDesenha();return}
-  if(t.id==='mp-sel'){S.mapaSel=t.value;S.vagaSel=null;S.mapaEdSel=null;render();return}
+  if(t.id==='mp-sel'){S.movendo=null;S.mapaSel=t.value;S.vagaSel=null;S.mapaEdSel=null;render();return}
   if(t.id==='mp-ed'){S.mapaEdSel=t.value;render();return}
   if(t.name==='ins-dia'){const bx=$('#ins-monta-box');if(bx){bx.hidden=!!t.value;if(t.value){const c=$('#ins-monta');if(c)c.checked=false}}return}
   if(t.id==='ov-so2'){const id=S.vagaOrg,val=t.checked;const r=await sb.from('mapa_vagas').update({so_2m:val}).eq('id',id);if(r.error){toast(erroMsg(r.error));t.checked=!val;return}const v=S.vagasEd.find(x=>x.id===id);if(v)v.so_2m=val;toast(val?'Agora é só pra 2 m':'Liberada pra 3 m também');desenhaVisualizacao();return}

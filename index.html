@@ -1735,8 +1735,17 @@ const plOrdem=it=>{const vs=it.filter(i=>i.t==='vaga');const P=S.pl;const ent=P&
   const fil=[];vs.forEach(v=>{const em=v.h>v.w*1.25,c=em?v.x+v.w/2:v.y+v.h/2;let f=fil.find(f=>f.em===em&&Math.abs(f.c-c)<0.6);if(!f){f={em,c,vs:[]};fil.push(f)}f.vs.push(v)});
   fil.forEach(f=>{f.d=Math.min(...f.vs.map(v=>d.get(v.id)));f.vs.sort((a,b)=>f.em?a.y-b.y:a.x-b.x)});
   fil.sort((a,b)=>a.d-b.d||a.c-b.c);return fil.flatMap(f=>f.vs)};
+/* número fixo: quem já tem número (planta salva) fica com ele; vaga nova pega o menor livre, na ordem do caminho */
+const plNum=it=>{const num=new Map(),usados=new Set();it.forEach(v=>{if(v.t==='vaga'&&v.num>0&&!usados.has(v.num)){num.set(v.id,v.num);usados.add(v.num)}});
+  let k=1;plOrdem(it).forEach(v=>{if(num.has(v.id))return;while(usados.has(k))k++;num.set(v.id,k);usados.add(k)});return num};
+/* ao abrir uma planta salva, copia o número que está valendo no mapa (casa pela posição) */
+async function plPuxaNumeros(mid){const {data,error}=await sb.from('mapa_vagas').select('numero,x,y').eq('mapa_id',mid);if(error)throw error;
+  const {toPct}=plCanvas(),livres=[...(data||[])];let semPar=0;
+  S.pl.itens.filter(i=>i.t==='vaga').forEach(v=>{delete v.num;const [x,y]=toPct(v.x+v.w/2,v.y+v.h/2);let best=-1,bd=0.5;livres.forEach((r,k)=>{const d=Math.hypot(r.x-x,r.y-y);if(d<bd){bd=d;best=k}});
+    if(best>=0){v.num=livres[best].numero;livres.splice(best,1)}else semPar++});
+  return Math.min(semPar,livres.length)}
 function plAreaInfo(i){return PL_AREAS.find(a=>a[0]===i.tipo)||PL_AREAS[PL_AREAS.length-1]}
-function plSVG(){const P=S.pl,W=+P.W,H=+P.H,M=0.4;const vs=plOrdem(P.itens),num=new Map(vs.map((v,k)=>[v.id,k+1]));
+function plSVG(){const P=S.pl,W=+P.W,H=+P.H,M=0.4;const num=plNum(P.itens);
   const gr=P.aberto,lc=gr?'#B5D79A':'#EDE6D8';let g='';for(let x=0;x<=W;x++)g+=`<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="${lc}" stroke-width="0.02"/>`;for(let y=0;y<=H;y++)g+=`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${lc}" stroke-width="0.02"/>`;
   const it=P.itens.map(i=>{const sel=S.plSel===i.id;const st=sel?'stroke="#23200A" stroke-width="0.08"':'';
     if(i.t==='vaga')return `<g data-plit="${i.id}"><rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="0.08" fill="#FDE3D2" stroke="${sel?'#23200A':'#F06521'}" stroke-width="${sel?0.08:0.05}"/>${i.fixo?`<text x="${i.x+0.12}" y="${i.y+0.32}" font-size="0.3" style="pointer-events:none">📌</text>`:''}<text x="${i.x+i.w/2}" y="${i.y+i.h/2}" font-size="0.55" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="#23200A" style="pointer-events:none">${num.get(i.id)}</text></g>`;
@@ -1831,6 +1840,7 @@ function plCanvas(){const P=S.pl,W=+P.W,H=+P.H,M=0.6,px=Math.min(160,2400/(W+2*M
 }
 async function plSalvar(b){const P=S.pl,err=$('#pl-err');err.textContent='';const vs=plOrdem(P.itens);if(!vs.length){err.textContent='Coloque ou sugira as vagas antes de salvar.';return}
   b.disabled=true;try{
+  const num=plNum(P.itens);vs.forEach(v=>v.num=num.get(v.id));
   const {cv,toPct,wPct,hPct}=plCanvas();const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
   let mid=S.plMapa;if(!mid){const r=await sb.from('mapas').insert({nome:P.nome||'Planta'}).select().single();if(r.error)throw r.error;mid=r.data.id}
   const path=`${mid}/${Date.now()}-planta.png`;const up=await sb.storage.from('mapas').upload(path,blob,{contentType:'image/png'});if(up.error)throw up.error;
@@ -1838,10 +1848,10 @@ async function plSalvar(b){const P=S.pl,err=$('#pl-err');err.textContent='';cons
   const areas=P.itens.filter(i=>i.t==='area'&&plAreaInfo(i)[4]).map(i=>{const [x,y]=toPct(i.x+i.w/2,i.y+i.h/2);return {x:plR(x),y:plR(y),largura:plR(wPct(i.w)),altura:plR(hPct(i.h)),nome:i.nome||plAreaInfo(i)[1],segmento:plAreaInfo(i)[4]}});
   const r1=await sb.from('mapas').update({nome:P.nome||'Planta',imagem_url:url,planta:P,areas}).eq('id',mid);if(r1.error)throw r1.error;
   const {data:ant}=await sb.from('mapa_vagas').select('id,numero').eq('mapa_id',mid);const porNum=new Map((ant||[]).map(v=>[v.numero,v]));
-  const linhas=vs.map((v,k)=>{const [x,y]=toPct(v.x+v.w/2,v.y+v.h/2);return {mapa_id:mid,numero:k+1,x:plR(x),y:plR(y),largura:plR(wPct(v.w)*0.94),altura:plR(hPct(v.h)*0.94),so_2m:false,externa:plExterna(v,P),tamanho:Math.max(v.w,v.h)>=2.5?'3m':'2m'}});
+  const linhas=vs.map(v=>{const [x,y]=toPct(v.x+v.w/2,v.y+v.h/2);return {mapa_id:mid,numero:v.num,x:plR(x),y:plR(y),largura:plR(wPct(v.w)*0.94),altura:plR(hPct(v.h)*0.94),so_2m:false,externa:plExterna(v,P),tamanho:Math.max(v.w,v.h)>=2.5?'3m':'2m'}});
   const ins=linhas.filter(l=>!porNum.has(l.numero));for(const l of linhas.filter(l=>porNum.has(l.numero))){const r=await sb.from('mapa_vagas').update(l).eq('id',porNum.get(l.numero).id);if(r.error)throw r.error}
   if(ins.length){const r=await sb.from('mapa_vagas').insert(ins);if(r.error)throw r.error}
-  let presas=0;for(const v of (ant||[]).filter(v=>v.numero>linhas.length)){const r=await sb.from('mapa_vagas').delete().eq('id',v.id);if(r.error)presas++}
+  let presas=0;for(const v of (ant||[]).filter(v=>!linhas.some(l=>l.numero===v.numero))){const r=await sb.from('mapa_vagas').delete().eq('id',v.id);if(r.error)presas++}
   S.mapaSel=mid;S.mapaEdit=false;S.pl=null;S.plMapa=null;toast(presas?`Mapa salvo. ${presas} vaga(s) antigas ficaram porque têm expositor.`:`Mapa salvo com ${linhas.length} vagas!`);go('org-mapas');
   }catch(e){err.textContent=erroMsg(e);b.disabled=false}
 }
@@ -2147,13 +2157,13 @@ document.addEventListener('click',async ev=>{
   if(d.arearm){const m=S.mapas.find(x=>x.id===S.mapaSel);const areas=[...(m.areas||[])];const [ar]=areas.splice(+d.arearm,1);if(!confirm(`Remover a área ${ar.nome}? Quem é de ${segNome(ar.segmento)} vai voltar a escolher vaga.`))return;
     const r=await sb.from('mapas').update({areas}).eq('id',m.id);if(r.error){toast(erroMsg(r.error));return}m.areas=areas;const y=window.scrollY;await render();window.scrollTo(0,y);toast('Área removida');return}
   if(b.id==='mp-planta-nova'){S.pl=plNovo($('#mp-nome')?.value.trim()||'');S.plMapa=null;S.plSel=null;S.plHist=[];go('org-planta');return}
-  if(b.id==='mp-planta'){const m=S.mapas.find(x=>x.id===S.mapaSel);if(S.vagasEd?.length&&!m?.planta&&!confirm('Esse mapa já tem vagas. A planta nova vai renumerar e reposicionar as vagas. Continuar?'))return;S.pl=m?.planta?JSON.parse(JSON.stringify(m.planta)):plNovo(m?.nome);S.plMapa=S.mapaSel;S.plSel=null;S.plHist=[];go('org-planta');return}
+  if(b.id==='mp-planta'){const m=S.mapas.find(x=>x.id===S.mapaSel);if(S.vagasEd?.length&&!m?.planta&&!confirm('Esse mapa já tem vagas. A planta nova vai renumerar e reposicionar as vagas. Continuar?'))return;S.pl=m?.planta?JSON.parse(JSON.stringify(m.planta)):plNovo(m?.nome);S.plMapa=S.mapaSel;S.plSel=null;S.plHist=[];if(m?.planta){try{const n=await plPuxaNumeros(m.id);if(n&&!confirm(n+' vaga(s) da planta não bateram com o mapa e podem mudar de número ao salvar. Abrir mesmo assim?')){S.pl=null;S.plMapa=null;return}}catch(e){S.pl=null;S.plMapa=null;toast('Não consegui ler os números do mapa. Tente de novo.');return}}go('org-planta');return}
   if(d.plsair!==undefined){if(!confirm('Sair sem salvar a planta?'))return;S.pl=null;S.plMapa=null;go('org-mapas');return}
   if(d.plzoom!==undefined){const z=S.plZoom||1,w=$('#plwrap');const cx=w?(w.scrollLeft+w.clientWidth/2)/w.scrollWidth:0.5,cy=w?(w.scrollTop+w.clientHeight/2)/w.scrollHeight:0.5;S.plZoom=d.plzoom==='0'?1:Math.min(4,Math.max(1,z*(d.plzoom==='1'?1.5:1/1.5)));plDesenha();if(w){w.scrollLeft=cx*w.scrollWidth-w.clientWidth/2;w.scrollTop=cy*w.scrollHeight-w.clientHeight/2}return}
   if(d.pladd){plAdd(d.pladd,d.tipo);return}
   if(b.id==='pl-sugerir'){if(S.pl.itens.some(i=>i.t==='vaga')&&!confirm('Trocar as vagas atuais pelas sugeridas?'))return;plSnap();plSugerir();plDesenha();toast(`${S.pl.itens.filter(i=>i.t==='vaga').length} vagas sugeridas`);return}
   if(b.id==='pl-girar'){const i=S.pl.itens.find(x=>x.id===S.plSel);if(i){plSnap();[i.w,i.h]=[i.h,i.w];i.x=Math.min(i.x,+S.pl.W-i.w);i.y=Math.min(i.y,+S.pl.H-i.h);plDesenha()}return}
-  if(b.id==='pl-dup'){const i=S.pl.itens.find(x=>x.id===S.plSel);if(i){plSnap();const n={...i,id:plId(),x:plR(Math.min(i.x+(i.w||0.6)+0.1,+S.pl.W-(i.w||0))),parede:false};S.pl.itens.push(n);S.plSel=n.id;plDesenha()}return}
+  if(b.id==='pl-dup'){const i=S.pl.itens.find(x=>x.id===S.plSel);if(i){plSnap();const n={...i,id:plId(),x:plR(Math.min(i.x+(i.w||0.6)+0.1,+S.pl.W-(i.w||0))),parede:false};delete n.num;S.pl.itens.push(n);S.plSel=n.id;plDesenha()}return}
   if(b.id==='pl-fixar'){const i=S.pl.itens.find(x=>x.id===S.plSel);if(i){plSnap();i.fixo=!i.fixo;plDesenha()}return}
   if(b.id==='pl-del'){plSnap();S.pl.itens=S.pl.itens.filter(x=>x.id!==S.plSel);S.plSel=null;plDesenha();return}
   if(b.id==='pl-salvar'){await plSalvar(b);return}

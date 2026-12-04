@@ -1362,7 +1362,7 @@ TELAS['org-mapas']=async()=>{
     <div class="tm-pad"><span class="tm-t">2 m</span> é o padrão. <span class="tm-t t3">3 m</span> só se pedirem: ${r3?`ainda cabem <b>${r3}</b>`:'<b>não cabe mais nenhum</b>'}${d.max3!=null?` (máximo ${d.max3})`:''}.</div></div>`})()}
   <div class="painel" style="margin-top:10px;padding:10px 14px"><label class="check" style="margin:0"><input type="checkbox" id="mp-ocultar" ${S.modoOcultar?'checked':''}> Ocultar ou mostrar vagas nessa edição</label><p class="sub" style="margin:4px 0 0;font-size:12px">${S.modoOcultar?'Toque nas vagas pra ocultar ou mostrar. As riscadas não aparecem pros expositores. Desmarque quando terminar.':`Pra aumentar ou diminuir as vagas só nessa edição.${S.mapaBloq.size?` <b>${S.mapaBloq.size} ${S.mapaBloq.size===1?'vaga oculta':'vagas ocultas'}.</b>`:''}`}</p></div>`:'<p class="sub" style="margin-top:10px">Nenhuma edição usa esse mapa ainda. Escolha ele no formulário da edição.</p>'}
   ${painelEsc}${S.mapaEds.length&&!S.modoOcultar?'<p class="sub" style="margin:10px 0 0;font-size:13px">Toque numa vaga pra colocar, trocar ou tirar uma marca.</p>':''}<div class="mapawrap" id="mapaview" style="margin-top:6px"></div><div id="org-vaga"></div>${listaAreas}${resumoMC}
-  ${S.mapaEds.length&&m.imagem_url?`<p class="sub" style="margin:14px 0 6px">Exportar o mapa em JPEG:</p><div class="row"><button class="btn pri" id="mp-export" style="margin:0">Com mesas e cadeiras</button><button class="btn sec" id="mp-export-nomes" style="margin:0">Só com os nomes</button></div>`:''}
+  ${S.mapaEds.length&&m.imagem_url?`<p class="sub" style="margin:14px 0 6px">Exportar o mapa:</p><div class="row"><button class="btn pri" id="mp-export" style="margin:0">Com mesas e cadeiras</button><button class="btn sec" id="mp-export-nomes" style="margin:0">Só com os nomes</button><button class="btn sec" id="mp-export-pdf" style="margin:0">PDF pra imprimir</button></div>`:''}
   <button class="btn sec" id="mp-editar" style="margin-top:10px">Editar mapa</button>${novoMapa}`;
 };
 const nE=v=>S.mapaEds?.length&&S.numEd?(S.numEd.get(v.id)??'×'):v.numero;
@@ -1504,7 +1504,7 @@ AFTER['org-edicao-form']=()=>{diaUnVis();tamMapaVis();atualizaConferir();dicaVen
 /* exportar mapa em JPEG */
 function carregaImg(url){return new Promise((ok,err)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=err;i.src=url})}
 function rr(cx,x,y,w,h,r){cx.beginPath();cx.moveTo(x+r,y);cx.arcTo(x+w,y,x+w,y+h,r);cx.arcTo(x+w,y+h,x,y+h,r);cx.arcTo(x,y+h,x,y,r);cx.arcTo(x,y,x+w,y,r);cx.closePath()}
-async function exportarMapa(soNomes){
+async function exportarMapa(soNomes,pdf){
   const m=S.mapas.find(x=>x.id===S.mapaSel),e=S.mapaEds.find(x=>x.id===S.mapaEdSel);
   toast('Montando a imagem…');
   const {data:ins,error}=await sb.from('inscricoes').select('id,vaga_id,divide_com,tamanho,marcas(nome,segmento),montagem(mesas,cadeiras)').eq('edicao_id',e.id).eq('status','confirmada');if(error){toast(erroMsg(error));return}
@@ -1514,40 +1514,49 @@ async function exportarMapa(soNomes){
   (ins||[]).filter(i=>i.divide_com).forEach(i=>{const h=(ins||[]).find(z=>z.id===i.divide_com);if(!h||segArea.has(i.marcas?.segmento))return;const o=mc(i),sg=h.marcas?.segmento;
     if(segArea.has(sg))(naArea[sg]=naArea[sg]||[]).push(o);else if(h.vaga_id&&porVaga.has(h.vaga_id)){const a=porVaga.get(h.vaga_id),sm=(x,y)=>x==null&&y==null?null:(+x||0)+(+y||0);porVaga.set(h.vaga_id,{nome:a.nome+' + '+o.nome,mesas:sm(a.mesas,o.mesas),cad:sm(a.cad,o.cad)})}});
   let img;try{img=await carregaImg(m.imagem_url)}catch{toast('Não consegui carregar a planta');return}
-  const W=Math.max(2400,img.naturalWidth),IH=Math.round(img.naturalHeight*W/img.naturalWidth);
-  const bq=S.mapaBloq||new Set(),vagas=S.vagasEd.filter(v=>!bq.has(v.id));const larM=vagas.length?vagas.reduce((t,v)=>t+v.largura,0)/vagas.length/100*W:80,altM=vagas.length?vagas.reduce((t,v)=>t+v.altura,0)/vagas.length/100*IH:60;
-  const fsN=Math.max(14,Math.min(30,larM*.19)),fsD=Math.round(fsN*.92),lh=fsN*1.12;
-  const vao=v=>{const px=v.x/100*W,py=v.y/100*IH;let d=Infinity;vagas.forEach(u=>{if(u===v)return;if(Math.abs(u.y/100*IH-py)<altM*.6)d=Math.min(d,Math.abs(u.x/100*W-px))});return d===Infinity?larM*1.6:d};
-  const BASE=Math.round(fsN*4.5)+50;
+  const vagas=S.vagasEd.filter(v=>!(S.mapaBloq||new Set()).has(v.id)),bq=S.mapaBloq||new Set(),ns=numSeq(S.vagasEd,bq);
+  const lista=vagas.filter(v=>porVaga.has(v.id)).sort((a,b)=>ns.get(a.id)-ns.get(b.id)).map(v=>({n:ns.get(v.id),...porVaga.get(v.id)}));
+  const asp=img.naturalHeight/img.naturalWidth,metade=Math.ceil(lista.length/2);
+  /* até ~16 milhões de pixels: limite do canvas no iPhone */
+  const hRel=asp+(metade*.036+.14),W=Math.floor(Math.min(3200,Math.sqrt(15.5e6/hRel))),IH=Math.round(W*asp);
+  const fL=W*.019,lin=W*.036,BASE=Math.round(metade*lin+W*.14);
   const cv=document.createElement('canvas');cv.width=W;cv.height=IH+BASE;const cx=cv.getContext('2d');
-  cx.fillStyle='#FFFFFF';cx.fillRect(0,0,W,cv.height);cx.drawImage(img,0,0,W,IH);
-  S.vagasEd.filter(v=>bq.has(v.id)).forEach(v=>{const w=v.largura/100*W*1.3,h=v.altura/100*IH*1.3,x=v.x/100*W-w/2,y=v.y/100*IH-h/2;cx.fillStyle='#FFFFFF';cx.fillRect(x,y,w,h)});
-  if(bq.size){const ns=numSeq(S.vagasEd,bq);cx.textAlign='center';cx.textBaseline='middle';vagas.forEach(v=>{const w=v.largura/100*W*1.1,h=v.altura/100*IH*1.1,x=v.x/100*W-w/2,y=v.y/100*IH-h/2;cx.fillStyle='#FFFFFF';cx.fillRect(x,y,w,h);cx.strokeStyle='#F06521';cx.lineWidth=Math.max(3,w*.07);cx.strokeRect(x+cx.lineWidth/2,y+cx.lineWidth/2,w-cx.lineWidth,h-cx.lineWidth);cx.fillStyle='#23200A';cx.font=`700 ${Math.round(Math.min(w,h)*.45)}px Arial,sans-serif`;cx.fillText(String(ns.get(v.id)),v.x/100*W,v.y/100*IH)})}
-  const num=n=>n==null?'—':String(n);
-  const det=o=>`M ${num(o.mesas)} · C ${num(o.cad)}`;
-  const quebra=(txt,max,maxL=2)=>{const ws=txt.split(/\s+/);const ls=[];let l='';ws.forEach(w=>{const t=l?l+' '+w:w;if(cx.measureText(t).width<=max||!l)l=t;else{ls.push(l);l=w}});if(l)ls.push(l);
-    if(ls.length>maxL){ls.length=maxL;const k=maxL-1;while(cx.measureText(ls[k]+'…').width>max&&ls[k].length>2)ls[k]=ls[k].slice(0,-1);ls[k]+='…'}return ls};
-  const etiqueta=(x,yTop,largura,o,alin='center',maxL=2,esc=1)=>{const fN=fsN*esc,fD=fsD*esc,L=lh*esc;cx.textAlign=alin;cx.textBaseline='top';cx.font=`700 ${fN}px Arial,sans-serif`;
-    const ls=quebra(o.nome,largura,maxL);const bh=ls.length*L+(soNomes?4:fD*1.25+4);
-    {let mw=Math.max(...ls.map(l=>cx.measureText(l).width));if(!soNomes){cx.font=`500 ${fD}px Arial,sans-serif`;mw=Math.max(mw,cx.measureText(det(o)).width);cx.font=`700 ${fN}px Arial,sans-serif`}
-     const pd=Math.max(4,fN*.25),x0=alin==='center'?x-mw/2:x;cx.fillStyle='rgba(255,255,255,.92)';cx.beginPath();if(cx.roundRect)cx.roundRect(x0-pd,yTop-pd*.6,mw+pd*2,bh+pd*.8,pd);else cx.rect(x0-pd,yTop-pd*.6,mw+pd*2,bh+pd*.8);cx.fill()}
-    cx.fillStyle='#23200A';ls.forEach((l,k)=>cx.fillText(l,x,yTop+k*L));
-    if(!soNomes){cx.fillStyle='#3A3A3A';cx.font=`500 ${fD}px Arial,sans-serif`;cx.fillText(det(o),x,yTop+ls.length*L+3*esc)}return bh};
-  const plano=vagas.map(v=>{const h=v.altura/100*IH,x=v.x/100*W,topo=v.y/100*IH-h/2,base=v.y/100*IH+h/2,g=Math.max(4,fsN*.3),lw=Math.max(vao(v)-8,fsN*4);
-    let esp=IH+BASE-base-g,acima=topo-g;vagas.forEach(u=>{if(u===v||Math.abs(u.x/100*W-x)>=lw*.75)return;const ut=u.y/100*IH-u.altura/100*IH/2,ub=u.y/100*IH+u.altura/100*IH/2;if(ut>base)esp=Math.min(esp,ut-base-g);if(ub<topo)acima=Math.min(acima,topo-ub-g)});
-    return {v,x,topo,base,g,lw,esp,acima,subir:esp<lh+fsD*1.25+6&&acima>esp}});
-  plano.forEach(p=>{const fila=plano.filter(q=>Math.abs(q.v.y-p.v.y)/100*IH<altM*.6);const n=fila.filter(q=>q.subir).length;p.subirF=n*2>fila.length});
-  const xD=soNomes?6:fsD*1.25+6,dois=lh*2+xD,um=lh+xD;
-  plano.forEach(p=>{const o=porVaga.get(p.v.id);if(!o)return;const espaco=p.subirF?p.acima:p.esp;const maxL=espaco<dois?1:2,esc=espaco<um?Math.max(.6,(espaco-2)/um):1;
-    if(p.subirF){cx.font=`700 ${fsN*esc}px Arial,sans-serif`;const n=quebra(o.nome,p.lw,maxL).length;const bh=n*lh*esc+(soNomes?4:fsD*esc*1.25+4);etiqueta(p.x,p.topo-p.g-bh,p.lw,o,'center',maxL,esc)}
-    else etiqueta(p.x,p.base+p.g,p.lw,o,'center',maxL,esc)});
-  areas.forEach(a=>{const p=naArea[a.segmento]||[];if(!p.length)return;const bw=(a.largura||12)/100*W,bh=(a.altura||9)/100*IH;let y=a.y/100*IH+bh/2+Math.max(4,fsN*.3);const x=Math.max(8,a.x/100*W-bw/2+4);
-    p.forEach(o=>{y+=etiqueta(x,y,Math.max(bw,fsN*8),o,'left')+fsN*.4})});
-  cx.textAlign='left';cx.textBaseline='alphabetic';cx.fillStyle='#23200A';cx.font=`500 ${Math.max(20,fsD)}px Arial,sans-serif`;
-  cx.fillText(soNomes?'Mapa dos expositores':'M = mesas  ·  C = cadeiras  ·  — = não informado',28,cv.height-30);
-  cx.textAlign='right';cx.fillStyle='#615B43';cx.fillText(`${e.titulo} · ${periodo(e)}`,W-28,cv.height-30);
-  try{cv.toBlob(bl=>{if(!bl){toast('Não consegui gerar a imagem');return}const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=`mapa-${soNomes?'nomes-':''}${(e.titulo+'-'+e.data).toLowerCase().replace(/[^a-z0-9]+/g,'-')}.jpg`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Imagem pronta! Se abrir numa nova tela, toque em compartilhar pra salvar.')},'image/jpeg',0.92)}catch{toast('Não consegui gerar a imagem por causa da planta. Tente subir a planta de novo.')}
+  cx.fillStyle='#FFFFFF';cx.fillRect(0,0,W,cv.height);cx.imageSmoothingQuality='high';cx.drawImage(img,0,0,W,IH);
+  S.vagasEd.filter(v=>bq.has(v.id)).forEach(v=>{const w=v.largura/100*W*1.3,h=v.altura/100*IH*1.3;cx.fillStyle='#FFFFFF';cx.fillRect(v.x/100*W-w/2,v.y/100*IH-h/2,w,h)});
+  const num=n=>n==null?'—':String(n),det=o=>`M ${num(o.mesas)} · C ${num(o.cad)}`;
+  const fonte=(p,f)=>cx.font=`${p} ${f}px Arial,sans-serif`;
+  const quebra=(t,max)=>{const ls=[];let l='';t.split(/\s+/).forEach(w=>{const n=l?l+' '+w:w;if(cx.measureText(n).width<=max||!l)l=n;else{ls.push(l);l=w}});if(l)ls.push(l);return ls};
+  /* maior letra em que o texto cabe inteiro na caixa */
+  const ajusta=(t,w,h,max)=>{let f=max,ls;for(;;){fonte(700,f);ls=quebra(t,w);if((ls.length*f*1.1<=h&&ls.every(l=>cx.measureText(l).width<=w))||f<=8)return {f,ls};f-=1}};
+  cx.textAlign='center';cx.textBaseline='middle';
+  vagas.forEach(v=>{const w=v.largura/100*W,h=v.altura/100*IH,x=v.x/100*W,y=v.y/100*IH,o=porVaga.get(v.id),lw=Math.max(3,W*.0022);
+    cx.fillStyle=o?'#FDE6D8':'#FFFFFF';cx.fillRect(x-w/2,y-h/2,w,h);cx.strokeStyle='#F06521';cx.lineWidth=lw;cx.strokeRect(x-w/2,y-h/2,w,h);
+    const fn=Math.min(h*(o?.34:.55),w*.42);cx.fillStyle='#A83E0C';fonte(800,fn);cx.fillText(String(ns.get(v.id)),x,o?y-h/2+fn*.6+lw:y);
+    if(!o)return;const topo=y-h/2+fn*1.15+lw,alt=y+h/2-topo-lw*2,{f,ls}=ajusta(o.nome,w-lw*4,alt,Math.round(W*.022));
+    cx.fillStyle='#23200A';fonte(700,f);ls.forEach((l,k)=>cx.fillText(l,x,topo+alt/2+(k-(ls.length-1)/2)*f*1.1))});
+  cx.textAlign='left';
+  areas.forEach(a=>{const p=naArea[a.segmento]||[];if(!p.length)return;const bw=(a.largura||12)/100*W,x=Math.max(8,a.x/100*W-bw/2);let y=a.y/100*IH+(a.altura||9)/200*IH+fL;
+    p.forEach(o=>{fonte(700,fL);const t=o.nome+(soNomes?'':' · '+det(o));cx.fillStyle='rgba(255,255,255,.93)';cx.fillRect(x-4,y-fL*.65,cx.measureText(t).width+8,fL*1.3);cx.fillStyle='#23200A';cx.fillText(t,x,y);y+=fL*1.35})});
+  cx.fillStyle='#23200A';fonte(800,W*.028);cx.fillText('Expositores por vaga',W*.02,IH+W*.04);
+  lista.forEach((o,k)=>{const x=W*(k<metade?.02:.51),y=IH+W*.085+(k%metade)*lin;const t=`${o.n}  ${o.nome}${soNomes?'':'  ('+det(o)+')'}`;
+    let f=fL;fonte(600,f);while(cx.measureText(t).width>W*.47&&f>8)fonte(600,--f);cx.fillText(t,x,y)});
+  fonte(500,W*.016);cx.fillStyle='#615B43';cx.textAlign='right';cx.fillText(`${e.titulo} · ${periodo(e)}${soNomes?'':'  ·  M = mesas, C = cadeiras'}`,W*.98,cv.height-W*.025);
+  const nome=`mapa-${soNomes?'nomes-':''}${(e.titulo+'-'+e.data).toLowerCase().replace(/[^a-z0-9]+/g,'-')}`;
+  const baixa=(bl,ext)=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=nome+ext;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
+  try{cv.toBlob(async bl=>{if(!bl){toast('Não consegui gerar a imagem');return}
+    if(pdf)baixa(await jpegEmPdf(bl,cv.width,cv.height),'.pdf');else baixa(bl,'.jpg');
+    toast('Mapa pronto! Se abrir numa nova tela, toque em compartilhar pra salvar.')},'image/jpeg',0.95)}catch{toast('Não consegui gerar a imagem por causa da planta. Tente subir a planta de novo.')}
 }
+/* PDF de uma página só, com a imagem do mapa dentro */
+async function jpegEmPdf(jpg,w,h){const pw=595,ph=Math.round(595*h/w),en=new TextEncoder(),partes=[],pos=[];let tam=0;
+  const p=x=>{const u=typeof x==='string'?en.encode(x):x;partes.push(u);tam+=u.length},obj=(n,t)=>{pos[n]=tam;p(`${n} 0 obj\n${t}`)};
+  const img=new Uint8Array(await jpg.arrayBuffer()),c=`q ${pw} 0 0 ${ph} 0 0 cm /I Do Q`;
+  p('%PDF-1.4\n');obj(1,'<</Type/Catalog/Pages 2 0 R>>\nendobj\n');obj(2,'<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n');
+  obj(3,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${pw} ${ph}]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>\nendobj\n`);
+  obj(4,`<</Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.length}>>\nstream\n`);p(img);p('\nendstream\nendobj\n');
+  obj(5,`<</Length ${c.length}>>\nstream\n${c}\nendstream\nendobj\n`);
+  const x=tam;p('xref\n0 6\n0000000000 65535 f \n'+[1,2,3,4,5].map(n=>String(pos[n]).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
+  return new Blob(partes,{type:'application/pdf'})}
 
 
 TELAS['org-lista']=async()=>{
@@ -2208,7 +2217,7 @@ document.addEventListener('click',async ev=>{
   if(d.vercomp){S.irComp=true;go('org-selecao');return}
   if(d.conferido){const r=await sb.from('inscricoes').update({comprovante_novo:false}).eq('id',d.conferido);if(r.error){toast(erroMsg(r.error));return}toast('Marcado como conferido');await contaComprovantes();const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(b.id==='atualizar'){if(b.classList.contains('gira'))return;b.classList.add('gira');S.gAbertos=new Set();await contaComprovantes();await renderMantendo();toast('Tela atualizada');return}
-  if(b.id==='mp-export'||b.id==='mp-export-nomes'){b.disabled=true;await exportarMapa(b.id==='mp-export-nomes');b.disabled=false;return}
+  if(b.id==='mp-export'||b.id==='mp-export-nomes'||b.id==='mp-export-pdf'){b.disabled=true;await exportarMapa(b.id!=='mp-export',b.id==='mp-export-pdf');b.disabled=false;return}
   if(b.id==='mp-detectar'){b.disabled=true;await criarVagasDaPlanta(false,false);b.disabled=false;return}
   if(b.id==='mp-refazer'){await criarVagasDaPlanta(false,true);return}
   if(d.vnum){const v=S.vagasEd.find(x=>x.id===d.vnum);const n=prompt('Novo número da vaga',v.numero);if(n===null)return;const k=parseInt(n,10);if(!k||k<1){toast('Número inválido');return}
